@@ -1,0 +1,2 @@
+peak_threshold_mw,percentile,training_observed_count,total_windows,total_hourly_points,predicted_peak_hour_count,actual_peak_hour_count,true_positives,false_positives,false_negatives,true_negatives,precision,recall,f1_score,accuracy
+40851.0,90.0,101750,19818,475632,39125,38348,30813,8312,7535,428972,0.7875527156549521,0.8035099614060707,0.7954513185238729,0.9666822249133784

@@ -1,0 +1,10 @@
+numpy==1.26.4
+pandas==2.2.3
+scikit-learn==1.9.1
+joblib==1.6.0
+torch==2.3.1
+neuralprophet==0.9.0
+plotly==7.2.0
+streamlit==1.68.0
+pyarrow==17.0.0
+kaleido==0.2.1

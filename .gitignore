@@ -1,0 +1,39 @@
+
+# Python cache
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Virtual environments
+.venv/
+.venv311/
+venv/
+env/
+
+# Jupyter
+.ipynb_checkpoints/
+
+# IDE and operating system
+.vscode/
+.idea/
+.DS_Store
+Thumbs.db
+
+# Saved model artifacts
+saved_models/
+*.pth
+*.pt
+*.pkl
+*.joblib
+
+# Raw source dataset (exclude until redistribution permission is confirmed)
+dataset/raw/
+
+# Training logs
+lightning_logs/
+logs/
+*.log
+
+# Temporary files
+*.tmp
+*.bak
