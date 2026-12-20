@@ -189,10 +189,15 @@ def _select_window_row(
     return get_forecast_window(indexed_df, selected_window_index)
 
 
-def _build_forecast_window_table(window_row: pd.Series) -> pd.DataFrame:
-    """Create a 24-row horizon table for one combined forecast window."""
+def _build_forecast_window_table(
+    window_row: pd.Series, horizon_hours: int = 24
+) -> pd.DataFrame:
+    """Create a table for the selected forecast horizon."""
+    if horizon_hours not in (3, 6, 9, 12, 24):
+        raise ValueError("horizon_hours must be one of 3, 6, 9, 12, or 24.")
+
     rows: list[dict[str, object]] = []
-    for horizon_num in range(1, 25):
+    for horizon_num in range(1, horizon_hours + 1):
         suffix = f"h{horizon_num:02d}"
         actual_mw = float(window_row[f"actual_{suffix}"])
         cnn_mw = float(window_row[f"cnn_gru_pred_{suffix}"])
@@ -214,13 +219,21 @@ def _build_forecast_window_table(window_row: pd.Series) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def _compute_window_mae(window_row: pd.Series, pred_prefix: str) -> float:
-    """Compute 24-hour MAE for a single forecast window."""
+def _compute_window_mae(
+    window_row: pd.Series,
+    pred_prefix: str,
+    horizon_hours: int = 24,
+) -> float:
+    """Compute MAE for the selected forecast horizon."""
+    if horizon_hours not in (3, 6, 9, 12, 24):
+        raise ValueError("horizon_hours must be one of 3, 6, 9, 12, or 24.")
+
+    selected_labels = HORIZON_LABELS[:horizon_hours]
     actuals = np.array(
-        [float(window_row[f"actual_{h}"]) for h in HORIZON_LABELS], dtype=float
+        [float(window_row[f"actual_{h}"]) for h in selected_labels], dtype=float
     )
     preds = np.array(
-        [float(window_row[f"{pred_prefix}_{h}"]) for h in HORIZON_LABELS], dtype=float
+        [float(window_row[f"{pred_prefix}_{h}"]) for h in selected_labels], dtype=float
     )
     return float(np.mean(np.abs(preds - actuals)))
 
@@ -378,17 +391,25 @@ def render_forecast_explorer_section(
     combined_df: pd.DataFrame,
     peak_metrics_df: pd.DataFrame,
 ) -> None:
-    """Render Section 2: 24-Hour Forecast Explorer."""
-    st.header("24-Hour Forecast Explorer")
+    """Render Section 2: selectable Forecast Explorer."""
+    st.header("Forecast Explorer")
     st.markdown(
-        "Inspect a single 24-hour rolling-origin forecast window (`H01`-`H24`) "
-        "comparing **Actual Load** against **CNN-GRU**, **Seasonal Naive**, and "
-        "**NeuralProphet** predictions across the 19,818 common test windows."
+        "Inspect a rolling-origin forecast window comparing **Actual Load** "
+        "against **CNN-GRU**, **Seasonal Naive**, and **NeuralProphet** "
+        "predictions. Choose to view the first 3, 6, 9, 12, or 24 forecast hours."
     )
     st.info(
         "Historical evaluation note: Actual load values shown in this explorer "
         "are historical evaluation labels and are not available when a live "
-        "24-hour forecast is generated."
+        "forecast is generated."
+    )
+
+    horizon_hours = st.selectbox(
+        "Forecast Horizon",
+        options=(3, 6, 9, 12, 24),
+        index=4,
+        format_func=lambda hours: f"{hours}-Hour Forecast",
+        key="forecast_horizon_hours",
     )
 
     window_row = _select_window_row(combined_df, key_prefix="forecast_explorer")
@@ -406,34 +427,44 @@ def render_forecast_explorer_section(
     forecast_start = pd.Timestamp(window_row["forecast_start_timestamp"]).strftime(
         "%Y-%m-%d %H:%M"
     )
-    h01_ts = pd.Timestamp(window_row["target_timestamp_h01"]).strftime("%Y-%m-%d %H:%M")
-    h24_ts = pd.Timestamp(window_row["target_timestamp_h24"]).strftime("%Y-%m-%d %H:%M")
+    first_timestamp = pd.Timestamp(window_row["target_timestamp_h01"]).strftime(
+        "%Y-%m-%d %H:%M"
+    )
+    final_suffix = f"h{horizon_hours:02d}"
+    final_timestamp = pd.Timestamp(
+        window_row[f"target_timestamp_{final_suffix}"]
+    ).strftime("%Y-%m-%d %H:%M")
 
-    actual_vals = [float(window_row[f"actual_{h}"]) for h in HORIZON_LABELS]
-    cnn_mae = _compute_window_mae(window_row, "cnn_gru_pred")
-    naive_mae = _compute_window_mae(window_row, "seasonal_naive_pred")
-    np_mae = _compute_window_mae(window_row, "neuralprophet_pred")
+    selected_labels = HORIZON_LABELS[:horizon_hours]
+    actual_vals = [float(window_row[f"actual_{h}"]) for h in selected_labels]
+    cnn_mae = _compute_window_mae(window_row, "cnn_gru_pred", horizon_hours)
+    naive_mae = _compute_window_mae(window_row, "seasonal_naive_pred", horizon_hours)
+    np_mae = _compute_window_mae(window_row, "neuralprophet_pred", horizon_hours)
 
     m1, m2, m3, m4, m5 = st.columns(5)
     m1.metric("Selected window_index", f"{window_idx:,}")
     m2.metric("Forecast Origin", forecast_start)
-    m3.metric("Actual Max (MW)", f"{max(actual_vals):,.1f}")
+    m3.metric(f"Actual Max ({horizon_hours}H)", f"{max(actual_vals):,.1f} MW")
     m4.metric("CNN-GRU Window MAE", f"{cnn_mae:,.1f} MW")
     m5.metric("Seasonal Naive / NP MAE", f"{naive_mae:,.1f} / {np_mae:,.1f}")
 
     st.caption(
         f"Forecast start timestamp: `{forecast_start}` | "
-        f"Target horizon span (`H01`-`H24`): `{h01_ts}` to `{h24_ts}`"
+        f"Selected target span (`H01`-`H{horizon_hours:02d}`): "
+        f"`{first_timestamp}` to `{final_timestamp}`"
     )
 
     fig = plot_forecast_window_comparison(
         window_row,
         peak_threshold_mw=threshold_mw if show_threshold else None,
+        horizon_hours=horizon_hours,
     )
     st.plotly_chart(fig, width="stretch")
 
-    st.subheader("Hourly Horizon Breakdown (H01-H24)")
-    horizon_table = _build_forecast_window_table(window_row)
+    st.subheader(f"Hourly Horizon Breakdown (H01-H{horizon_hours:02d})")
+    horizon_table = _build_forecast_window_table(
+        window_row, horizon_hours=horizon_hours
+    )
     st.dataframe(
         horizon_table.style.format(
             {
@@ -814,3 +845,4 @@ def main() -> None:
 
 if __name__ == "__main__":
     main()
+

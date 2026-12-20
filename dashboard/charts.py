@@ -316,24 +316,47 @@ def plot_horizon_mape_comparison(metrics_df: pd.DataFrame) -> go.Figure:
 # =============================================================================
 
 
+
 def plot_forecast_window_comparison(
-    window_row: pd.Series, peak_threshold_mw: Optional[float] = None
+    window_row: pd.Series,
+    peak_threshold_mw: Optional[float] = None,
+    horizon_hours: int = 24,
 ) -> go.Figure:
-    """Plot Actual vs CNN-GRU vs Seasonal Naive vs NeuralProphet for one 24h window."""
+    """Plot Actual vs model predictions for the selected forecast horizon."""
     chart_name = "plot_forecast_window_comparison"
-    ts_cols = [f"target_timestamp_h{h:02d}" for h in HORIZON_NUMBERS]
-    actual_cols = [f"actual_h{h:02d}" for h in HORIZON_NUMBERS]
-    cnn_cols = [f"cnn_gru_pred_h{h:02d}" for h in HORIZON_NUMBERS]
-    np_cols = [f"neuralprophet_pred_h{h:02d}" for h in HORIZON_NUMBERS]
-    naive_cols = [f"seasonal_naive_pred_h{h:02d}" for h in HORIZON_NUMBERS]
+
+    allowed_horizons = (3, 6, 9, 12, 24)
+    if horizon_hours not in allowed_horizons:
+        raise ValueError(
+            f"[{chart_name}] horizon_hours must be one of {allowed_horizons}."
+        )
+
+    selected_horizons = HORIZON_NUMBERS[:horizon_hours]
+    selected_labels = HORIZON_LABELS[:horizon_hours]
+
+    ts_cols = [f"target_timestamp_h{h:02d}" for h in selected_horizons]
+    actual_cols = [f"actual_h{h:02d}" for h in selected_horizons]
+    cnn_cols = [f"cnn_gru_pred_h{h:02d}" for h in selected_horizons]
+    np_cols = [f"neuralprophet_pred_h{h:02d}" for h in selected_horizons]
+    naive_cols = [f"seasonal_naive_pred_h{h:02d}" for h in selected_horizons]
 
     _validate_series_keys(
         window_row,
-        ["window_index", "forecast_start_timestamp", *ts_cols, *actual_cols, *cnn_cols, *np_cols, *naive_cols],
+        [
+            "window_index",
+            "forecast_start_timestamp",
+            *ts_cols,
+            *actual_cols,
+            *cnn_cols,
+            *np_cols,
+            *naive_cols,
+        ],
         chart_name,
     )
 
-    timestamps = pd.to_datetime([window_row[c] for c in ts_cols], errors="coerce")
+    timestamps = pd.to_datetime(
+        [window_row[c] for c in ts_cols], errors="coerce"
+    )
     if timestamps.isna().any():
         raise ValueError(f"[{chart_name}] Window contains invalid target timestamps.")
 
@@ -359,6 +382,7 @@ def plot_forecast_window_comparison(
             raise ValueError(
                 f"[{chart_name}] Non-finite load values found for '{trace_name}'."
             )
+
         fig.add_trace(
             go.Scatter(
                 x=timestamps,
@@ -367,7 +391,7 @@ def plot_forecast_window_comparison(
                 name=trace_name,
                 line=line_style,
                 marker={"size": 6},
-                customdata=HORIZON_LABELS,
+                customdata=selected_labels,
                 hovertemplate=(
                     f"<b>{trace_name}</b><br>"
                     "Horizon: %{customdata}<br>"
@@ -393,15 +417,20 @@ def plot_forecast_window_comparison(
         "%Y-%m-%d %H:%M"
     )
     win_idx = int(window_row["window_index"])
+
     _apply_base_layout(
         fig,
-        title=f"24-Hour Rolling-Origin Forecast Explorer — Window {win_idx} (Origin: {origin_str})",
+        title=(
+            f"{horizon_hours}-Hour Rolling-Origin Forecast Explorer — "
+            f"Window {win_idx} (Origin: {origin_str})"
+        ),
         xaxis_title="Target Timestamp",
         yaxis_title="Electricity Load (MW)",
         height=470,
         hovermode="x unified",
     )
     return fig
+
 
 
 # =============================================================================
@@ -1051,3 +1080,4 @@ def plot_cnn_gru_training_loss(cnn_metrics_df: pd.DataFrame) -> go.Figure:
     )
     fig.update_xaxes(dtick=1)
     return fig
+
